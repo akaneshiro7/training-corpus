@@ -1,0 +1,98 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage{hyperref}
+
+\newcommand{\piref}{\pi_{\mathrm{ref}}}
+\newcommand{\KL}{\mathrm{KL}}
+
+\title{Chunk 0.8: Likelihood, KL, and the RLHF Optimum}
+\date{}
+
+\begin{document}
+\maketitle
+
+\paragraph{Pass when} you can write the derivation in Part 1 without notes, and every check in Tasks A--C passes.
+
+\section*{Part 1: The one derivation}
+
+Let $x \in \{1,\dots,K\}$ index a small set of outputs. Given a fixed reference distribution $\piref$, rewards $r(x)$, and a constant $\beta > 0$, solve
+\begin{equation}
+  \max_{\pi} \; J(\pi) \;=\; \sum_{x} \pi(x)\, r(x) \;-\; \beta \sum_{x} \pi(x) \log \frac{\pi(x)}{\piref(x)}
+  \qquad \text{subject to} \qquad \sum_{x} \pi(x) = 1 .
+\end{equation}
+The second term is $\beta\,\KL(\pi \,\|\, \piref)$.
+
+\begin{enumerate}[label=\arabic*.]
+  \item Form the Lagrangian
+  \begin{equation}
+    \mathcal{L}(\pi, \lambda) \;=\; J(\pi) \;+\; \lambda \Big( \sum_{x} \pi(x) - 1 \Big).
+  \end{equation}
+  \item Set $\dfrac{\partial \mathcal{L}}{\partial \pi(x)} = 0$ for each $x$.
+  \item Solve for $\log \pi(x)$.
+  \item Exponentiate, and choose $\lambda$ so that $\sum_x \pi(x) = 1$.
+\end{enumerate}
+
+\noindent\textbf{Target result:}
+\begin{equation}
+  \pi^*(x) \;=\; \frac{1}{Z}\, \piref(x) \exp\!\Big(\frac{r(x)}{\beta}\Big),
+  \qquad
+  Z \;=\; \sum_{x'} \piref(x') \exp\!\Big(\frac{r(x')}{\beta}\Big).
+\end{equation}
+
+\section*{Task A: KL divergence}
+
+For distributions $p, q$ over $K$ outcomes, define
+\begin{equation}
+  \KL(p \,\|\, q) = \sum_x p(x) \log \frac{p(x)}{q(x)}, \qquad
+  H(p) = -\sum_x p(x) \log p(x), \qquad
+  H(p, q) = -\sum_x p(x) \log q(x).
+\end{equation}
+\begin{enumerate}[label=A\arabic*.]
+  \item Implement \texttt{kl(p, q)} in NumPy.
+  \item On $10{,}000$ random pairs $p, q \sim \mathrm{Dirichlet}$, assert $\KL(p \,\|\, q) \ge 0$ (up to floating-point error).
+  \item Assert $\KL(p \,\|\, p) = 0$.
+  \item Find a pair with $\KL(p \,\|\, q) \neq \KL(q \,\|\, p)$.
+  \item Check numerically that $H(p, q) = H(p) + \KL(p \,\|\, q)$.
+\end{enumerate}
+
+\section*{Task B: Softmax and cross-entropy gradient}
+
+For logits $z \in \mathbb{R}^K$ and a target class $y$,
+\begin{equation}
+  \mathrm{softmax}(z)_k = \frac{e^{z_k}}{\sum_j e^{z_j}}, \qquad
+  \ell(z, y) = -\log \mathrm{softmax}(z)_y, \qquad
+  \nabla_z \ell = \mathrm{softmax}(z) - e_y ,
+\end{equation}
+where $e_y$ is the one-hot vector for $y$.
+\begin{enumerate}[label=B\arabic*.]
+  \item Implement the analytic gradient $\mathrm{softmax}(z) - e_y$.
+  \item Compare it on random logits with your finite-difference checker from chunk 0.4.
+  \item Compare it with PyTorch autograd. Use float64 and assert agreement within $10^{-6}$.
+\end{enumerate}
+
+\section*{Task C: The RLHF optimum}
+
+Use $K = 5$, $\piref \sim \mathrm{Dirichlet}$, $r(x) \sim \mathcal{N}(0, 1)$, and $\beta = 0.5$.
+\begin{enumerate}[label=C\arabic*.]
+  \item \textbf{Closed form.} Compute $\pi^*$ from the target result, and implement $J(\pi)$.
+  \item \textbf{It beats everything.} For $10{,}000$ random distributions $\pi$, assert $J(\pi^*) \ge J(\pi)$.
+  \item \textbf{Optimization finds it too.} Parameterize $\pi = \mathrm{softmax}(\theta)$ from random $\theta$, maximize $J$ with PyTorch and Adam, and confirm
+  \begin{equation}
+    \max_x \big|\, \mathrm{softmax}(\theta)_x - \pi^*(x) \,\big| < 10^{-4}.
+  \end{equation}
+  \item \textbf{$\beta$ sweep.} For $\beta \in [0.01, 100]$ (log-spaced), plot $\mathbb{E}_{\pi^*}[r]$ and $\KL(\pi^* \,\|\, \piref)$ against $\beta$. Confirm the limits:
+  \begin{equation}
+    \beta \to 0:\; \pi^* \to \text{all mass on } \arg\max_x r(x),
+    \qquad
+    \beta \to \infty:\; \pi^* \to \piref .
+  \end{equation}
+  \item \textbf{DPO preview.} Show numerically that
+  \begin{equation}
+    \beta \log \frac{\pi^*(x)}{\piref(x)} - r(x) \;=\; -\beta \log Z
+  \end{equation}
+  is the same constant for every $x$. Equivalently, $r(x) = \beta \log \frac{\pi^*(x)}{\piref(x)} + \beta \log Z$: the reward can be recovered from the policy ratio, which is the idea behind DPO (chunk 2.7).
+\end{enumerate}
+
+\end{document}
